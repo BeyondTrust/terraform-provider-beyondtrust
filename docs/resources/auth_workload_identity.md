@@ -59,7 +59,7 @@ resource "beyondtrust_auth_workload_identity" "aws_broker" {
 
 - `description` (String) Free-form description. Updatable in place.
 - `scope_level` (String) Scope level for the identity: 'site' or 'org'. Defaults to 'site'. Updatable in place.
-- `site_id` (String) The site (UUID) this workload identity grants access to — any site within the organization. Defaults to the provider's configured site when omitted. Immutable — changing it forces replacement.
+- `site_id` (String) The site (UUID) this workload identity grants access to — any site within the organization. Defaults to the provider's configured site when omitted. Updatable in place: the identity is moved to the new site.
 
 ### Read-Only
 

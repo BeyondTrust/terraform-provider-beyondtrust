@@ -14,6 +14,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	"github.com/beyondtrust/terraform-provider-beyondtrust/auth/internal/wiapi"
 	"github.com/beyondtrust/terraform-provider-beyondtrust/internal/client"
 )
 
@@ -39,6 +40,7 @@ var validIdpCategories = []string{idpGitHubActions, idpAzureEntra, idpCustom}
 var gitHubActionsAllowedKeys = map[string]struct{}{
 	"sub": {}, "repository": {}, "repository_owner": {}, "ref": {},
 	"job_workflow_ref": {}, "workflow_ref": {}, "environment": {}, "event_name": {}, "actor": {},
+	"aud": {},
 }
 
 func NewWorkloadIdentityResource() resource.Resource {
@@ -62,37 +64,6 @@ type WorkloadIdentityResourceModel struct {
 	RegisteredScopes types.List   `tfsdk:"registered_scopes"`
 	ID               types.String `tfsdk:"id"`
 	OrganizationID   types.String `tfsdk:"organization_id"`
-}
-
-// issuerRequest is the create/update request body. Field casing matches the auth API.
-type issuerRequest struct {
-	SiteID           string              `json:"siteId"`
-	ServiceName      string              `json:"serviceName"`
-	IssuerURL        string              `json:"issuerUrl"`
-	IdpCategory      string              `json:"idpCategory"`
-	ScopeLevel       string              `json:"scopeLevel"`
-	RegisteredScopes []string            `json:"registeredScopes"`
-	Conditions       map[string][]string `json:"conditions"`
-	Description      string              `json:"description"`
-}
-
-// issuer mirrors the auth service response payload.
-type issuer struct {
-	IdentityID       string              `json:"identityId"`
-	ServiceName      string              `json:"serviceName"`
-	IssuerURL        string              `json:"issuerUrl"`
-	IdpCategory      string              `json:"idpCategory"`
-	SiteID           string              `json:"siteId"`
-	OrganizationID   string              `json:"organizationId"`
-	ScopeLevel       string              `json:"scopeLevel"`
-	RegisteredScopes []string            `json:"registeredScopes"`
-	Conditions       map[string][]string `json:"conditions"`
-	Description      string              `json:"description"`
-}
-
-// issuerEnvelope is the { "issuer": {...} } wrapper returned by create/get/update.
-type issuerEnvelope struct {
-	Issuer issuer `json:"issuer"`
 }
 
 func (r *WorkloadIdentityResource) Metadata(ctx context.Context, req resource.MetadataRequest, resp *resource.MetadataResponse) {
@@ -126,11 +97,10 @@ func (r *WorkloadIdentityResource) Schema(ctx context.Context, req resource.Sche
 				Validators: []validator.String{idpCategoryValidator{}},
 			},
 			"site_id": schema.StringAttribute{
-				Description: "The site (UUID) this workload identity grants access to — any site within the organization. Defaults to the provider's configured site when omitted. Immutable — changing it forces replacement.",
+				Description: "The site (UUID) this workload identity grants access to — any site within the organization. Defaults to the provider's configured site when omitted. Updatable in place: the identity is moved to the new site.",
 				Optional:    true,
 				Computed:    true,
 				PlanModifiers: []planmodifier.String{
-					stringplanmodifier.RequiresReplace(),
 					stringplanmodifier.UseStateForUnknown(),
 				},
 			},
@@ -235,8 +205,8 @@ func (r *WorkloadIdentityResource) Create(ctx context.Context, req resource.Crea
 		return
 	}
 
-	var env issuerEnvelope
-	if err := r.client.Post(ctx, r.client.BuildAuthPath("/workload-identities"), nil, body, &env); err != nil {
+	var env wiapi.Envelope
+	if err := r.client.Post(ctx, wiapi.CollectionPath(r.client), nil, body, &env); err != nil {
 		resp.Diagnostics.AddError("Error Creating Workload Identity", err.Error())
 		return
 	}
@@ -252,10 +222,10 @@ func (r *WorkloadIdentityResource) Read(ctx context.Context, req resource.ReadRe
 		return
 	}
 
-	var env issuerEnvelope
-	err := r.client.Get(ctx, r.client.BuildAuthPath("/workload-identities/"+data.ID.ValueString()), nil, &env)
+	var env wiapi.Envelope
+	err := r.client.Get(ctx, wiapi.ItemPath(r.client, data.ID.ValueString()), nil, &env)
 	if err != nil {
-		if isNotFound(err) {
+		if wiapi.IsNotFound(err) {
 			resp.State.RemoveResource(ctx)
 			return
 		}
@@ -280,8 +250,8 @@ func (r *WorkloadIdentityResource) Update(ctx context.Context, req resource.Upda
 		return
 	}
 
-	var env issuerEnvelope
-	if err := r.client.Put(ctx, r.client.BuildAuthPath("/workload-identities/"+data.ID.ValueString()), nil, body, &env); err != nil {
+	var env wiapi.Envelope
+	if err := r.client.Put(ctx, wiapi.ItemPath(r.client, data.ID.ValueString()), nil, body, &env); err != nil {
 		resp.Diagnostics.AddError("Error Updating Workload Identity", err.Error())
 		return
 	}
@@ -297,8 +267,8 @@ func (r *WorkloadIdentityResource) Delete(ctx context.Context, req resource.Dele
 		return
 	}
 
-	err := r.client.Delete(ctx, r.client.BuildAuthPath("/workload-identities/"+data.ID.ValueString()), nil)
-	if err != nil && !isNotFound(err) {
+	err := r.client.Delete(ctx, wiapi.ItemPath(r.client, data.ID.ValueString()), nil)
+	if err != nil && !wiapi.IsNotFound(err) {
 		resp.Diagnostics.AddError("Error Deleting Workload Identity", err.Error())
 	}
 }
@@ -311,7 +281,11 @@ func (r *WorkloadIdentityResource) ImportState(ctx context.Context, req resource
 
 // buildRequest assembles the API request body from the plan, defaulting the access site
 // to the provider's configured (admin) site when the practitioner omits site_id.
-func (r *WorkloadIdentityResource) buildRequest(ctx context.Context, data *WorkloadIdentityResourceModel) (issuerRequest, diag.Diagnostics) {
+//
+// The resource models one site, sent as a one-element sites[]. On update that is a full
+// replace: the identity converges onto exactly that site, so a changed site_id moves it, and
+// any binding added out of band (which Read warns about) is removed.
+func (r *WorkloadIdentityResource) buildRequest(ctx context.Context, data *WorkloadIdentityResourceModel) (wiapi.Request, diag.Diagnostics) {
 	var diags diag.Diagnostics
 
 	siteID := data.SiteID.ValueString()
@@ -325,14 +299,16 @@ func (r *WorkloadIdentityResource) buildRequest(ctx context.Context, data *Workl
 	var scopes []string
 	diags = append(diags, data.RegisteredScopes.ElementsAs(ctx, &scopes, false)...)
 
-	return issuerRequest{
-		SiteID:           siteID,
-		ServiceName:      data.ServiceName.ValueString(),
-		IssuerURL:        data.IssuerURL.ValueString(),
-		IdpCategory:      data.IdpCategory.ValueString(),
-		ScopeLevel:       data.ScopeLevel.ValueString(),
-		RegisteredScopes: scopes,
-		Conditions:       conditions,
-		Description:      data.Description.ValueString(),
+	return wiapi.Request{
+		ServiceName: data.ServiceName.ValueString(),
+		IssuerURL:   data.IssuerURL.ValueString(),
+		IdpCategory: data.IdpCategory.ValueString(),
+		Sites: []wiapi.SiteInput{{
+			SiteID:           siteID,
+			RegisteredScopes: scopes,
+			ScopeLevel:       data.ScopeLevel.ValueString(),
+		}},
+		Conditions:  conditions,
+		Description: data.Description.ValueString(),
 	}, diags
 }
