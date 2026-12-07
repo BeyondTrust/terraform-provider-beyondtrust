@@ -2,29 +2,37 @@ package resources
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"regexp"
 	"strings"
 
+	"github.com/hashicorp/terraform-plugin-framework/attr"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
 	"github.com/hashicorp/terraform-plugin-framework/path"
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/schema/validator"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
-	"github.com/beyondtrust/terraform-provider-beyondtrust/internal/client"
+	"github.com/beyondtrust/terraform-provider-beyondtrust/auth/internal/wiapi"
 )
+
+// gitHubActionsValuePattern is the auth service's character set for GitHub Actions condition
+// values: letters, numbers and : / - _ . * @ ('@' for GitHub's immutable sub format).
+var gitHubActionsValuePattern = regexp.MustCompile(`^[A-Za-z0-9:/\-_.*@]+$`)
 
 // applyComputed sets the server-assigned and optional+computed fields from a create/update
 // response. The required, config-driven fields (service_name, issuer_url, idp_category,
 // conditions, registered_scopes) are intentionally left as their planned values so the
 // post-apply state matches the plan.
-func applyComputed(data *WorkloadIdentityResourceModel, iss issuer) diag.Diagnostics {
+func applyComputed(data *WorkloadIdentityResourceModel, iss wiapi.Issuer) diag.Diagnostics {
 	data.ID = types.StringValue(iss.IdentityID)
 	data.OrganizationID = types.StringValue(iss.OrganizationID)
-	data.SiteID = types.StringValue(iss.SiteID)
-	data.ScopeLevel = types.StringValue(iss.ScopeLevel)
 	data.Description = types.StringValue(iss.Description)
+
+	// A create or update sends exactly one site, so the response holds exactly that binding.
+	site, _ := iss.SiteFor(data.SiteID.ValueString())
+	data.SiteID = types.StringValue(site.SiteID)
+	data.ScopeLevel = types.StringValue(site.ScopeLevel)
 	return nil
 }
 
@@ -37,7 +45,13 @@ func applyComputed(data *WorkloadIdentityResourceModel, iss issuer) diag.Diagnos
 // fields are filled from the response; leaving them null would make every import plan a replacement,
 // since all three force replacement. An imported config whose values differ from the stored ones
 // only by case will still plan a replacement.
-func applyRead(ctx context.Context, data *WorkloadIdentityResourceModel, iss issuer) diag.Diagnostics {
+//
+// The resource models one site. The site's access is read from the binding for the site in
+// state, so a binding added out of band leaves the managed one undisturbed; it is surfaced as a
+// warning, because the next apply converges the identity back onto the configured site alone.
+// An identity with no binding at all reads as having no site and no scopes, which plans an
+// update that binds it again.
+func applyRead(ctx context.Context, data *WorkloadIdentityResourceModel, iss wiapi.Issuer) diag.Diagnostics {
 	var diags diag.Diagnostics
 
 	fillIfNull(&data.ServiceName, iss.ServiceName)
@@ -46,15 +60,32 @@ func applyRead(ctx context.Context, data *WorkloadIdentityResourceModel, iss iss
 
 	data.ID = types.StringValue(iss.IdentityID)
 	data.OrganizationID = types.StringValue(iss.OrganizationID)
-	data.SiteID = types.StringValue(iss.SiteID)
-	data.ScopeLevel = types.StringValue(iss.ScopeLevel)
 	data.Description = types.StringValue(iss.Description)
 
 	conditions, d := types.MapValueFrom(ctx, types.ListType{ElemType: types.StringType}, iss.Conditions)
 	diags.Append(d...)
 	data.Conditions = conditions
 
-	scopes, d := types.ListValueFrom(ctx, types.StringType, iss.RegisteredScopes)
+	site, bound := iss.SiteFor(data.SiteID.ValueString())
+	if !bound {
+		data.SiteID = types.StringNull()
+		data.ScopeLevel = types.StringNull()
+		data.RegisteredScopes = types.ListValueMust(types.StringType, []attr.Value{})
+		return diags
+	}
+
+	if len(iss.Sites) > 1 {
+		diags.AddWarning(
+			"Workload identity is bound to more than one site",
+			fmt.Sprintf("Workload identity %s is bound to %d sites, but this resource manages only site %s. "+
+				"The other bindings were added outside Terraform and will be removed on the next apply that updates this resource.",
+				iss.IdentityID, len(iss.Sites), site.SiteID))
+	}
+
+	data.SiteID = types.StringValue(site.SiteID)
+	data.ScopeLevel = types.StringValue(site.ScopeLevel)
+
+	scopes, d := types.ListValueFrom(ctx, types.StringType, site.RegisteredScopes)
 	diags.Append(d...)
 	data.RegisteredScopes = scopes
 
@@ -67,19 +98,6 @@ func fillIfNull(field *types.String, value string) {
 	if field.IsNull() && value != "" {
 		*field = types.StringValue(value)
 	}
-}
-
-// isNotFound reports whether err is (or wraps) a 404 from the API client.
-func isNotFound(err error) bool {
-	if err == nil {
-		return false
-	}
-	var apiErr *client.APIError
-	if errors.As(err, &apiErr) {
-		return apiErr.IsNotFound()
-	}
-	msg := strings.ToLower(err.Error())
-	return strings.Contains(msg, "404") || strings.Contains(msg, "not found")
 }
 
 // validateConditions mirrors the auth service condition rules so violations surface at plan time.
@@ -114,6 +132,13 @@ func validateConditions(idpCategory string, conditions map[string][]string, resp
 					"Invalid condition key for GitHub Actions",
 					fmt.Sprintf("Condition key %q is not allowed for GitHub Actions.", key))
 				continue
+			}
+			for _, value := range values {
+				if value != "" && !gitHubActionsValuePattern.MatchString(value) {
+					resp.Diagnostics.AddAttributeError(condPath,
+						"Invalid condition value for GitHub Actions",
+						fmt.Sprintf("Condition %q contains characters that aren't allowed for GitHub Actions. Use only letters, numbers and : / - _ . * @", key))
+				}
 			}
 			if key == "sub" {
 				for _, value := range values {
