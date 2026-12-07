@@ -42,6 +42,12 @@ token for a BeyondTrust token.
 
 See `examples/resources/beyondtrust_auth_workload_identity/` for usage.
 
+## `beyondtrust_auth_workload_identity` (data source)
+
+Reads an existing workload identity, by `id` or by `service_name`. Service names are unique
+per site, not per organization, so a name lookup is made on `site_id`, which defaults to the
+provider's site. `scope_level` and `registered_scopes` describe the access on that site, and
+`sites` lists every binding. See `examples/data-sources/beyondtrust_auth_workload_identity/`.
 
 ### Acceptance tests
 

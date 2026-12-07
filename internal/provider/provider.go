@@ -12,6 +12,7 @@ import (
 	"github.com/hashicorp/terraform-plugin-framework/resource"
 	"github.com/hashicorp/terraform-plugin-framework/types"
 
+	authdatasources "github.com/beyondtrust/terraform-provider-beyondtrust/auth/datasources"
 	authresources "github.com/beyondtrust/terraform-provider-beyondtrust/auth/resources"
 	iamresources "github.com/beyondtrust/terraform-provider-beyondtrust/iam/resources"
 	"github.com/beyondtrust/terraform-provider-beyondtrust/internal/client"
@@ -244,6 +245,7 @@ func (p *BeyondTrustProvider) DataSources(ctx context.Context) []func() datasour
 	return []func() datasource.DataSource{
 		datasources.NewAwsIntegrationDataSource,
 		datasources.NewAzureIntegrationDataSource,
+		authdatasources.NewWorkloadIdentityDataSource,
 		// NewAwsDynamicSecretDataSource,
 		// NewLeaseDataSource,
 	}
