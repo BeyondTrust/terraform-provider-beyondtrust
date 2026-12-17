@@ -6,15 +6,26 @@ package resources_test
 import (
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/hashicorp/terraform-plugin-testing/helper/resource"
 	"github.com/hashicorp/terraform-plugin-testing/terraform"
 
 	"github.com/beyondtrust/terraform-provider-beyondtrust/internal/acctest"
+	"github.com/beyondtrust/terraform-provider-beyondtrust/internal/client"
 	_ "github.com/beyondtrust/terraform-provider-beyondtrust/internal/provider"
 )
 
 const policyResourceName = "beyondtrust_iam_policy.test"
+
+const (
+	// policyDestroyTimeout bounds the wait for a deleted policy to leave its pre-delete status.
+	// The delete call returns before the service records it, so for a moment the policy can
+	// still read as ACTIVE or WAITING_FOR_RESOURCE.
+	policyDestroyTimeout = 60 * time.Second
+
+	policyDestroyProbeInterval = 2 * time.Second
+)
 
 // testAccPolicyConfig renders a provider block pointed at the admin site plus a policy whose
 // @siteId annotation names the target site. Those are two different sites: the IAM API is hosted
@@ -220,7 +231,8 @@ resource "beyondtrust_iam_policy" "test" {
 //
 // Deletion is asynchronous: the service marks the policy PENDING_UNBIND and keeps serving it (then
 // a short-lived DELETED tombstone) until the downstream pipeline removes the row, so a plain 404
-// assertion would be flaky.
+// assertion would be flaky. Even the PENDING_UNBIND mark can lag the delete call by a few
+// seconds, so each policy gets policyDestroyTimeout to reach one of those states.
 func testAccCheckPolicyDestroy(s *terraform.State) error {
 	c, err := newAdminTestClient()
 	if err != nil {
@@ -231,12 +243,23 @@ func testAccCheckPolicyDestroy(s *terraform.State) error {
 		if rs.Type != "beyondtrust_iam_policy" {
 			continue
 		}
-		name := rs.Primary.Attributes["name"]
+		if err := waitForPolicyDestroyed(c, rs.Primary.Attributes["name"]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
 
+// waitForPolicyDestroyed polls until the policy is gone, unreadable, PENDING_UNBIND or DELETED,
+// and fails if it is still in any other status once policyDestroyTimeout has passed.
+func waitForPolicyDestroyed(c *client.Client, name string) error {
+	deadline := time.Now().Add(policyDestroyTimeout)
+
+	for {
 		pol, err := getPolicyForTest(c, name)
 		if err != nil {
 			if isNotFoundForTest(err) || isPermissionErrorForTest(err) {
-				continue
+				return nil
 			}
 			return fmt.Errorf("unexpected error checking policy %q was destroyed: %w", name, err)
 		}
@@ -244,9 +267,11 @@ func testAccCheckPolicyDestroy(s *terraform.State) error {
 		switch pol.Status {
 		case "PENDING_UNBIND", "DELETED":
 			// Unbind is in flight — acceptable.
-		default:
-			return fmt.Errorf("policy %q still exists with status %s", name, pol.Status)
+			return nil
 		}
+		if time.Now().After(deadline) {
+			return fmt.Errorf("policy %q still exists with status %s %s after destroy", name, pol.Status, policyDestroyTimeout)
+		}
+		time.Sleep(policyDestroyProbeInterval)
 	}
-	return nil
 }

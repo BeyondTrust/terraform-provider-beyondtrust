@@ -98,6 +98,11 @@ const (
 	// leasePresentTimeout bounds the wait for a lease that should exist.
 	leasePresentTimeout = 30 * time.Second
 
+	// leaseRevokeTimeout bounds the wait for a revoked lease to stop answering reads. The
+	// revoke call returns before the service removes the lease, so it can stay readable for a
+	// few seconds afterwards.
+	leaseRevokeTimeout = 30 * time.Second
+
 	// leaseAbsentSettle is how long a lease must stay unreadable before it counts as revoked.
 	leaseAbsentSettle = 10 * time.Second
 
@@ -168,23 +173,33 @@ func requireLeaseBecomesReadable(c *btclient.Client, leaseID string) error {
 	}
 }
 
-// requireLeaseStaysAbsent checks the lease stays unreadable for long enough that one which
-// was only not yet visible would have appeared.
+// requireLeaseStaysAbsent checks the lease stops answering reads within leaseRevokeTimeout,
+// since revocation finishes shortly after the revoke call returns, and then stays unreadable
+// for long enough that one which was only not yet visible would have appeared.
 //
 // On its own this would also pass if lease reads never worked.
 // TestAccAzureDynamicSecretEphemeral_revokeOnCloseDisabled rules that out.
 func requireLeaseStaysAbsent(c *btclient.Client, leaseID string) error {
-	deadline := time.Now().Add(leaseAbsentSettle)
+	revokeDeadline := time.Now().Add(leaseRevokeTimeout)
+	var absentSince time.Time
 
 	for {
 		readable, err := leaseReadable(c, leaseID)
 		if err != nil {
 			return fmt.Errorf("lease %s: unexpected error reading lease: %w", leaseID, err)
 		}
-		if readable {
-			return fmt.Errorf("lease %s still exists: revoke_on_close did not revoke the credential", leaseID)
-		}
-		if time.Now().After(deadline) {
+
+		switch {
+		case readable && absentSince.IsZero():
+			if time.Now().After(revokeDeadline) {
+				return fmt.Errorf("lease %s still exists %s after close: revoke_on_close did not revoke the credential",
+					leaseID, leaseRevokeTimeout)
+			}
+		case readable:
+			return fmt.Errorf("lease %s reappeared after being unreadable: revoke_on_close did not revoke the credential", leaseID)
+		case absentSince.IsZero():
+			absentSince = time.Now()
+		case time.Since(absentSince) >= leaseAbsentSettle:
 			return nil
 		}
 		time.Sleep(leaseProbeInterval)
