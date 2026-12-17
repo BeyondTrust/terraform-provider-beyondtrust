@@ -163,7 +163,7 @@ jobs:
             const token = await core.getIDToken('${{ secrets.BEYONDTRUST_ADMIN_SITE_ID }}')
             core.setOutput('token', token)
 
-      - name: Run workload-identity acceptance tests
+      - name: Run admin-site acceptance tests (workload identity, SAML provider)
         id: acc-admin-1
         run: |
           set -o pipefail

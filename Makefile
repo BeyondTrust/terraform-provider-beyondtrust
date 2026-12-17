@@ -53,7 +53,7 @@ help:
 	@echo "  test              - Run all tests (unit + acceptance)"
 	@echo "  test-unit         - Run unit tests only"
 	@echo "  test-acc          - Run acceptance tests (requires Workload Credentials instance)"
-	@echo "  test-acc-admin    - Run only the workload-identity acceptance tests (admin site)"
+	@echo "  test-acc-admin    - Run only the admin-site acceptance tests (workload identity, SAML provider)"
 	@echo "  test-acc-policy   - Run the IAM policy acceptance tests (lifecycle + binding)"
 	@echo "  test-acc-binding  - Prove a policy changes what the product API returns"
 	@echo "  test-acc-integration-binding - Prove an integration policy reaches only the provider it names"
@@ -180,10 +180,10 @@ test-acc:
 	@echo "Note: Set the required environment variables"
 	@TF_ACC=1 TFENV_TERRAFORM_VERSION=$(TERRAFORM_VERSION) go test -v -cover -timeout=120m -parallel=4 -tags acceptance -coverprofile=coverage-acc.out -covermode=atomic ./...
 
-## test-acc-admin: Run only the workload-identity acceptance tests (admin site; needs admin-site creds)
+## test-acc-admin: Run only the admin-site acceptance tests: workload identity and SAML provider (needs admin-site creds)
 test-acc-admin:
-	@echo "Running admin-site (workload identity) acceptance tests..."
-	@TF_ACC=1 TFENV_TERRAFORM_VERSION=$(TERRAFORM_VERSION) go test -v -timeout=30m -tags acceptance -run TestAccWorkloadIdentity ./auth/...
+	@echo "Running admin-site (workload identity, SAML provider) acceptance tests..."
+	@TF_ACC=1 TFENV_TERRAFORM_VERSION=$(TERRAFORM_VERSION) go test -v -timeout=30m -tags acceptance -run 'TestAcc(WorkloadIdentity|SamlProvider)' ./auth/...
 
 ## test-acc-ephemeral: Run dynamic credential ephemeral acceptance tests only
 #
