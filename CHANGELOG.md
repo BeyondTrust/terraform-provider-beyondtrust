@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.5.2](https://github.com/BeyondTrust/terraform-provider-beyondtrust/compare/v1.5.1...v1.5.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* Bump Go to 1.26.11 for GO-2026-6859 ([#151](https://github.com/BeyondTrust/terraform-provider-beyondtrust/issues/151)) ([26e9d5e](https://github.com/BeyondTrust/terraform-provider-beyondtrust/commit/26e9d5eba22e091988744cee40db63ba15707c80))
+* bump Go to 1.26.12 and x/net to v0.64.0 for GO-2026-7052, GO-2026-7051, GO-2026-7049 ([#161](https://github.com/BeyondTrust/terraform-provider-beyondtrust/issues/161)) ([7b8a447](https://github.com/BeyondTrust/terraform-provider-beyondtrust/commit/7b8a447e07e497daa78d562f4fd045049406886b))
+* **deps:** bump golang.org/x/net to v0.62.0 for CVE-2026-78661 ([#146](https://github.com/BeyondTrust/terraform-provider-beyondtrust/issues/146)) ([e80ac78](https://github.com/BeyondTrust/terraform-provider-beyondtrust/commit/e80ac780cb75a9ad630c82d4283143c34c92c40d))
+* send sites[] for workload identity updates; add workload identity data source ([#157](https://github.com/BeyondTrust/terraform-provider-beyondtrust/issues/157)) ([f43e019](https://github.com/BeyondTrust/terraform-provider-beyondtrust/commit/f43e0198d052dcbeef57e098699731b5965a08e7))
+
 ## [1.5.1](https://github.com/BeyondTrust/terraform-provider-beyondtrust/compare/v1.5.0...v1.5.1) (2026-11-05)
 
 
