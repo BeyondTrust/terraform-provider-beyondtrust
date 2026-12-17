@@ -47,7 +47,7 @@ See `examples/resources/beyondtrust_auth_workload_identity/` for usage.
 Manages a SAML identity provider for the organization, so its users can sign in through an
 external IdP (Auth0, Okta, Entra and so on).
 
-### Behavior
+### SAML provider behavior
 
 - **CRUD targets the admin site** (the provider's configured `site_id`), via
   `POST /SAMLProvider`, `PUT` and `DELETE /SAMLProvider/{id}`, and `GET /SAMLProviders` under
@@ -68,7 +68,7 @@ external IdP (Auth0, Okta, Entra and so on).
   sign-in path does not use them and the update API cannot change them.
 - **Import** by provider id: `terraform import beyondtrust_auth_saml_provider.example <providerId>`.
 
-### Validation (plan-time)
+### SAML provider validation (plan-time)
 
 - `provider_name`, `sp_entity_id` and `idp_entity_id` must not be empty.
 - `idp_certificates` must hold one or two certificates.

@@ -116,7 +116,7 @@ func (r *SamlProviderResource) Schema(ctx context.Context, req resource.SchemaRe
 				},
 			},
 			"acs_url": schema.StringAttribute{
-				Description: "The assertion consumer service URL to give the IdP: https://login.<domain>/saml2/<id>/Acs. Known after create, and fixed for the life of the provider. Derived, not returned by the API: the login host is api_url's host with its leading 'api.' replaced by 'login.', the format the admin console uses. Confirmed for the commercial cloud; the GovCloud mapping (api.gov. to login.gov.) follows the same rule but is unverified. Null when the login host cannot be derived from api_url.",
+				Description: "The assertion consumer service URL to give the IdP, in the form `https://login.<domain>/saml2/<id>/Acs`. Known after create and fixed for the life of the provider. Derived from api_url (`api.` becomes `login.`) because the API does not return it: confirmed for the commercial cloud, unverified for GovCloud. Null when it cannot be derived.",
 				Computed:    true,
 				PlanModifiers: []planmodifier.String{
 					stringplanmodifier.UseStateForUnknown(),
