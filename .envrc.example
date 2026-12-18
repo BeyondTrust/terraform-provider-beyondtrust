@@ -18,7 +18,7 @@ export BEYONDTRUST_SITE_ID="your-site-uuid"
 
 # Required for Workload Identity (auth) acceptance tests — these manage resources
 # against the org's ADMIN site, which has its own dedicated credentials (a token is
-# scoped to a single site). When unset, the workload-identity acceptance tests are skipped.
+# scoped to a single site). When unset, the admin-site (workload identity, SAML provider) acceptance tests are skipped.
 export BEYONDTRUST_ADMIN_SITE_ID="your-admin-site-uuid"
 export BEYONDTRUST_ADMIN_ACCESS_TOKEN="your-admin-site-access-token"
 # Optional. Service name of the admin-site workload identity, when it differs from

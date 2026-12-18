@@ -237,6 +237,7 @@ func (p *BeyondTrustProvider) Resources(ctx context.Context) []func() resource.R
 		resources.NewAzureIntegrationResource,
 		resources.NewAzureDynamicSecretResource,
 		authresources.NewWorkloadIdentityResource,
+		authresources.NewSamlProviderResource,
 		iamresources.NewPolicyResource,
 	}
 }
